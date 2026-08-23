@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>おみくじ デジタル 引きシミュレータ</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body {
+    background: linear-gradient(180deg, #1a0000 0%, #2d0a0a 30%, #1a0000 100%);
+    min-height: 100vh;
+    font-family: 'Hiragino Mincho ProN', 'Yu Mincho', Georgia, serif;
+  }
+  @keyframes shake {
+    0%,100%{transform:rotate(0deg) scale(1)}
+    10%{transform:rotate(-8deg) scale(1.05)}
+    20%{transform:rotate(8deg) scale(1.08)}
+    30%{transform:rotate(-6deg) scale(1.05)}
+    40%{transform:rotate(6deg) scale(1.03)}
+    50%{transform:rotate(-4deg) scale(1.02)}
+    60%{transform:rotate(4deg) scale(1.01)}
+    70%{transform:rotate(-2deg)}
+    80%{transform:rotate(2deg)}
+  }
+  @keyframes slideDown {
+    from{transform:translateY(-100px) scaleY(0);opacity:0}
+    to{transform:translateY(0) scaleY(1);opacity:1}
+  }
+  @keyframes fadeIn { from{opacity:0;transform:translateY(20px)} to{opacity:1;transform:translateY(0)} }
+  @keyframes sakura {
+    0%{transform:translate(0,0) rotate(0deg);opacity:1}
+    100%{transform:translate(var(--dx),200px) rotate(var(--rot));opacity:0}
+  }
+  @keyframes glow {
+    0%,100%{text-shadow:0 0 10px var(--glow-color)}
+    50%{text-shadow:0 0 30px var(--glow-color), 0 0 60px var(--glow-color)}
+  }
+  @keyframes drum-roll {
+    0%{transform:scale(1)} 50%{transform:scale(1.05)} 100%{transform:scale(1)}
+  }
+  @keyframes omikuji-reveal {
+    0%{transform:scaleY(0);opacity:0}
+    60%{transform:scaleY(1.05)}
+    100%{transform:scaleY(1);opacity:1}
+  }
+  .shake-anim { animation: shake 1.5s ease; }
+  .slide-down { animation: slideDown 0.6s ease forwards; }
+  .fade-in { animation: fadeIn 0.5s ease forwards; }
+  .sakura-petal { position:fixed; pointer-events:none; font-size:1.2rem; animation: sakura 3s ease-out forwards; }
+  .omikuji-paper { animation: omikuji-reveal 0.8s ease forwards; transform-origin: top center; }
+  .fortune-glow { animation: glow 2s ease-in-out infinite; }
+  .drum-anim { animation: drum-roll 0.3s ease infinite; }
+  .tori-gate {
+    background: linear-gradient(to bottom, #8b0000, #6b0000);
+    border-radius: 4px 4px 0 0;
+  }
+  .shrine-bg { background: radial-gradient(ellipse at 50% 100%, rgba(139,0,0,0.3), transparent 70%); }
+  .paper-texture {
+    background: linear-gradient(135deg, #fef9e7, #fdf5d3, #fef9e7);
+    border: 3px solid #8b6914;
+  }
+  .calendar-day { transition: all 0.2s ease; }
+  .calendar-day:hover { transform: scale(1.05); }
+</style>
+</head>
+<body class="text-white p-4 shrine-bg" role="main">
+
+<!-- Sakura container -->
+<div id="sakura-container" class="fixed inset-0 pointer-events-none overflow-hidden z-10"></div>
+
+<div class="max-w-md mx-auto">
+
+  <!-- Torii Gate Header -->
+  <div class="text-center mb-6">
+    <!-- SVG Torii Gate -->
+    <svg width="200" height="80" viewBox="0 0 200 80" class="mx-auto mb-2" aria-label="鳥居">
+      <!-- Base pillars -->
+      <rect x="20" y="20" width="12" height="60" fill="#8b0000"/>
+      <rect x="168" y="20" width="12" height="60" fill="#8b0000"/>
+      <!-- Top beams -->
+      <rect x="10" y="15" width="180" height="10" rx="4" fill="#a00000"/>
+      <rect x="15" y="25" width="170" height="8" rx="3" fill="#8b0000"/>
+      <!-- Rope (shimenawa) -->
+      <path d="M 32 32 Q 60 35 100 32 Q 140 29 168 32" stroke="#f5d77a" stroke-width="2" fill="none" stroke-dasharray="4,2"/>
+      <!-- Decorative ends -->
+      <circle cx="10" cy="20" r="5" fill="#a00000"/>
+      <circle cx="190" cy="20" r="5" fill="#a00000"/>
+    </svg>
+    <h1 class="text-3xl font-bold text-red-300" style="font-family:'Yu Mincho','Hiragino Mincho ProN',serif;text-shadow:0 0 20px rgba(220,50,50,0.5)">
+      おみくじ
+    </h1>
+    <p class="text-red-400/70 text-xs tracking-widest mt-1">デジタル 神社 ✦ 運勢占い</p>
+  </div>
+
+  <!-- Tabs -->
+  <div class="flex gap-1 mb-6 justify-center bg-black/30 rounded-full p-1">
+    <button onclick="showTab('main')" id="tab-main" class="flex-1 py-2 px-4 rounded-full text-sm font-bold bg-red-800 text-white transition-all" aria-label="おみくじタブ">🎴 おみくじ</button>
+    <button onclick="showTab('calendar')" id="tab-calendar" class="flex-1 py-2 px-4 rounded-full text-sm font-bold text-red-400 hover:bg-red-900/30 transition-all" aria-label="カレンダータブ">📅 週間運勢</button>
+  </div>
+
+  <!-- Main Tab -->
+  <div id="tab-main-content">
+
+    <!-- Omikuji Box -->
+    <div class="bg-red-950/60 border border-red-800/60 rounded-2xl p-6 mb-5 text-center relative overflow-hidden">
+      <!-- Decorative cherry blossoms -->
+      <div class="absolute top-2 left-4 text-pink-300/30 text-xl">🌸</div>
+      <div class="absolute top-2 right-4 text-pink-300/30 text-xl">🌸</div>
+      <div class="absolute bottom-2 left-6 text-pink-300/20 text-sm">🌸</div>
+      <div class="absolute bottom-2 right-6 text-pink-300/20 text-sm">🌸</div>
+
+      <!-- Omikuji cylinder -->
+      <div class="flex justify-center mb-4">
+        <div id="omikuji-box" class="relative cursor-pointer" onclick="drawOmikuji()" role="button" tabindex="0" aria-label="おみくじを引く" onkeydown="if(event.key==='Enter')drawOmikuji()">
+          <svg width="100" height="120" viewBox="0 0 100 120">
+            <!-- Cylinder body -->
+            <ellipse cx="50" cy="15" rx="45" ry="12" fill="#8b0000"/>
+            <rect x="5" y="15" width="90" height="90" fill="#a00000"/>
+            <ellipse cx="50" cy="105" rx="45" ry="12" fill="#7a0000"/>
+            <!-- Pattern -->
+            <line x1="5" y1="40" x2="95" y2="40" stroke="#c80000" stroke-width="1.5"/>
+            <line x1="5" y1="65" x2="95" y2="65" stroke="#c80000" stroke-width="1.5"/>
+            <line x1="5" y1="90" x2="95" y2="90" stroke="#c80000" stroke-width="1.5"/>
+            <!-- Character 籤 -->
+            <text x="50" y="58" text-anchor="middle" fill="#ffd700" font-size="24" font-family="serif">籤</text>
+            <!-- Top ring -->
+            <ellipse cx="50" cy="15" rx="45" ry="12" fill="none" stroke="#c80000" stroke-width="2"/>
+          </svg>
+          <!-- Sticks peeking out -->
+          <div class="absolute top-0 left-1/2 transform -translate-x-1/2 flex gap-1">
+            <div class="w-1.5 h-8 bg-yellow-200 rounded-full opacity-70" style="transform:rotate(-5deg);margin-top:-10px"></div>
+            <div class="w-1.5 h-10 bg-yellow-100 rounded-full opacity-80" style="transform:rotate(0deg);margin-top:-14px"></div>
+            <div class="w-1.5 h-7 bg-yellow-200 rounded-full opacity-70" style="transform:rotate(5deg);margin-top:-8px"></div>
+          </div>
+        </div>
+      </div>
+
+      <p class="text-red-300 text-sm mb-3">筒を振っておみくじを引こう</p>
+      <button onclick="drawOmikuji()" id="draw-btn"
+        class="bg-gradient-to-r from-red-700 to-red-600 hover:from-red-600 hover:to-red-500 text-yellow-100 font-bold px-8 py-3 rounded-xl tracking-wider text-sm transition-all transform hover:scale-105 border border-red-500/60"
+        aria-label="おみくじを引く">
+        🎴 おみくじを引く
+      </button>
+      <div id="daily-limit-msg" class="hidden text-xs text-red-400/70 mt-2">
+        本日は既に引きました。<button onclick="resetDaily()" class="underline hover:text-red-300 ml-1">制限を解除する</button>
+      </div>
+    </div>
+
+    <!-- Omikuji Result -->
+    <div id="result-area" class="hidden mb-5">
+      <!-- Paper -->
+      <div class="omikuji-paper paper-texture rounded-xl p-6 text-gray-800 mx-auto" style="max-width:340px;min-height:500px">
+        <!-- Header decoration -->
+        <div class="text-center mb-4 border-b-2 border-yellow-700 pb-3">
+          <div class="text-xs text-gray-500 tracking-widest mb-1">令和七年</div>
+          <div class="text-xs text-gray-500 tracking-widest">吉凶籤</div>
+        </div>
+
+        <!-- Fortune result -->
+        <div class="text-center mb-5">
+          <div id="r-fortune-ja" class="text-5xl font-black mb-1 fortune-glow tracking-wider" style="font-family:'Yu Mincho',serif"></div>
+          <div id="r-fortune-emoji" class="text-4xl mb-2"></div>
+          <div id="r-fortune-en" class="text-xs text-gray-500 tracking-widest"></div>
+        </div>
+
+        <!-- Divider -->
+        <div class="flex items-center gap-2 mb-4">
+          <div class="flex-1 h-px bg-yellow-700/40"></div>
+          <div class="text-yellow-700 text-xs">✦</div>
+          <div class="flex-1 h-px bg-yellow-700/40"></div>
+        </div>
+
+        <!-- Fortune message -->
+        <div class="text-center mb-5">
+          <div class="text-xs text-gray-500 mb-2 tracking-widest">【 総 合 運 】</div>
+          <p id="r-overall" class="text-sm text-gray-700 leading-relaxed italic"></p>
+        </div>
+
+        <!-- Fortunes grid -->
+        <div class="grid grid-cols-2 gap-2 mb-5" id="r-fortunes-grid"></div>
+
+        <!-- Lucky items -->
+        <div class="bg-yellow-50 rounded-lg p-3 mb-4 border border-yellow-200">
+          <div class="text-xs text-gray-500 tracking-widest text-center mb-2">✦ ラッキー ✦</div>
+          <div class="grid grid-cols-3 gap-2 text-center text-xs">
+            <div><div id="r-item" class="text-lg mb-1"></div><div class="text-gray-500">アイテム</div></div>
+            <div><div id="r-color" class="text-lg mb-1"></div><div class="text-gray-500">カラー</div></div>
+            <div><div id="r-number" class="text-2xl font-bold text-red-600 mb-0.5"></div><div class="text-gray-500">ナンバー</div></div>
+          </div>
+        </div>
+
+        <!-- Bottom decoration -->
+        <div class="flex items-center gap-2 mb-3">
+          <div class="flex-1 h-px bg-yellow-700/40"></div>
+          <div class="text-yellow-700 text-xs">✦</div>
+          <div class="flex-1 h-px bg-yellow-700/40"></div>
+        </div>
+        <div class="text-center text-xs text-gray-400 tracking-widest">🌸 良い一日を 🌸</div>
+      </div>
+
+      <!-- Share buttons -->
+      <div class="flex justify-center gap-3 mt-4">
+        <button onclick="drawOmikuji(true)" class="bg-red-800/60 hover:bg-red-700/60 border border-red-600/60 text-red-300 text-sm px-4 py-2 rounded-xl transition-all" aria-label="もう一度引く">🔄 もう一度</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Calendar Tab -->
+  <div id="tab-calendar-content" class="hidden">
+    <div class="bg-red-950/60 border border-red-800/60 rounded-2xl p-5">
+      <h2 class="text-lg font-bold text-red-300 mb-4 text-center tracking-wide">📅 過去7日間の運勢</h2>
+      <div id="calendar-grid" class="space-y-2"></div>
+      <p class="text-xs text-red-400/50 text-center mt-4">おみくじを引いた日の結果が記録されます</p>
+    </div>
+  </div>
+</div>
+
+<script>
+const FORTUNES = [
+  {
+    ja:"大吉", en:"Great Fortune", emoji:"🌟", weight:5,
+    color:"--glow-color:#ffd700", textColor:"text-yellow-600",
+    overall:"天の加護が汝に降り注ぐ日。全ての試みに吉が巡り、周囲との縁も深まる。恐れずに行動せよ。",
+    love:"恋愛成就の気運最高。積極的な一歩が吉。",
+    work:"仕事運絶好調。大きな成果を期待できる時期。",
+    health:"体調良好。今の状態を大切に保て。",
+    money:"金運上昇中。思わぬ収入あるかも。",
+    study:"集中力最高潮。今こそ学びの時。",
+    items:["🪙","🌈","7"],
+  },
+  {
+    ja:"吉", en:"Good Fortune", emoji:"✨", weight:15,
+    color:"--glow-color:#22c55e", textColor:"text-green-600",
+    overall:"良縁と好機が近くにある。焦らず着実に進めば、望む結果が得られるであろう。",
+    love:"良い出会いや関係深化の時期。誠実な態度が大切。",
+    work:"努力が実を結ぶ時期。継続が鍵。",
+    health:"体調安定。適度な運動で更に良くなる。",
+    money:"堅実な管理で安定。無駄遣いに注意。",
+    study:"コツコツと積み上げれば成果が出る。",
+    items:["🍀","🟢","3"],
+  },
+  {
+    ja:"中吉", en:"Moderate Fortune", emoji:"🌸", weight:20,
+    color:"--glow-color:#ec4899", textColor:"text-pink-600",
+    overall:"穏やかな運気の中にも、小さな幸運が散りばめられている。感謝の気持ちを忘れずに。",
+    love:"焦らずゆっくりと関係を育てよ。急ぎは禁物。",
+    work:"堅実に取り組めば問題なし。無理せず。",
+    health:"疲れが出やすい時期。休息を大切に。",
+    money:"収支のバランスを意識すること。",
+    study:"基礎を固める良い時期。焦らず復習を。",
+    items:["🌷","🩷","5"],
+  },
+  {
+    ja:"小吉", en:"Minor Fortune", emoji:"🌿", weight:20,
+    color:"--glow-color:#84cc16", textColor:"text-lime-600",
+    overall:"小さな幸運が積み重なる日。大きなことより、日常の中の喜びに目を向けよ。",
+    love:"日常の中のさりげない優しさが縁を結ぶ。",
+    work:"着実な積み重ねが大切。地道に努力を。",
+    health:"普段通りで良好。生活習慣を整えよ。",
+    money:"大きな出費は避け、計画的に。",
+    study:"少しずつでも毎日続けることが大事。",
+    items:["🌱","🟡","2"],
+  },
+  {
+    ja:"末吉", en:"Small Fortune", emoji:"☁️", weight:15,
+    color:"--glow-color:#94a3b8", textColor:"text-slate-500",
+    overall:"今は種を蒔く時期。すぐに芽は出なくとも、誠実な努力は必ず実を結ぶ。",
+    love:"じっくり時間をかけて信頼を築くとよい。",
+    work:"難しい時期だが、諦めずに続けることが大切。",
+    health:"体の声をよく聞き、無理をしないこと。",
+    money:"節約を心がけ、将来への蓄えを。",
+    study:"焦らず基礎からやり直すと良い。",
+    items:["🍃","⚪","4"],
+  },
+  {
+    ja:"凶", en:"Bad Luck", emoji:"🌧️", weight:14,
+    color:"--glow-color:#3b82f6", textColor:"text-blue-600",
+    overall:"今は試練の時。しかし試練は成長の糧。慎重に行動し、周囲の助けを借りよ。",
+    love:"誤解が生じやすい時期。コミュニケーションを丁寧に。",
+    work:"困難が予想される。一歩引いて計画を見直せ。",
+    health:"体調管理に特に気をつけること。",
+    money:"出費が増える時期。計画外の支出に備えよ。",
+    study:"集中が続かない時期。環境を変えてみよ。",
+    items:["🔵","🪨","1"],
+  },
+  {
+    ja:"大凶", en:"Very Bad Luck", emoji:"⛈️", weight:11,
+    color:"--glow-color:#6b21a8", textColor:"text-purple-700",
+    overall:"大凶は最も大きな教えの時。慎重に、謙虚に過ごせ。しかし大凶の後は大吉が来る。怖れるな。",
+    love:"今は自分自身を大切にする時期。焦りは禁物。",
+    work:"今は準備と学習の時。無謀な挑戦は控えよ。",
+    health:"体調に変化あり。早めに休養を取れ。",
+    money:"大きな出費や投資は避けること。",
+    study:"なかなか進まない時期。小さな目標から始めよ。",
+    items:["🟣","⭐","9"],
+  },
+];
+
+const LUCKY_COLORS = ["🔴赤","🟠橙","🟡黄","🟢緑","🔵青","🟣紫","⚪白","⚫黒","🩷桃","🩵空"];
+
+function weightedRandom(items) {
+  const total = items.reduce((s,f)=>s+f.weight,0);
+  let r = Math.random() * total;
+  for(const f of items) { if(r < f.weight) return f; r -= f.weight; }
+  return items[0];
+}
+
+function getTodayKey() { return new Date().toISOString().slice(0,10); }
+
+function getHistory() { return JSON.parse(localStorage.getItem('omikujiHistory')||'{}'); }
+function saveHistory(key, data) {
+  const h = getHistory();
+  h[key] = data;
+  localStorage.setItem('omikujiHistory', JSON.stringify(h));
+}
+
+function spawnSakura() {
+  const container = document.getElementById('sakura-container');
+  for(let i=0; i<15; i++) {
+    setTimeout(()=>{
+      const p = document.createElement('div');
+      p.className = 'sakura-petal';
+      p.textContent = ['🌸','🌺','🌷'][Math.floor(Math.random()*3)];
+      p.style.left = (Math.random()*100)+'vw';
+      p.style.top = '-20px';
+      p.style.setProperty('--dx', (Math.random()*200-100)+'px');
+      p.style.setProperty('--rot', (Math.random()*360)+'deg');
+      p.style.animationDuration = (2+Math.random()*2)+'s';
+      p.style.fontSize = (0.8+Math.random()*0.8)+'rem';
+      container.appendChild(p);
+      setTimeout(()=>p.remove(), 4000);
+    }, i*150);
+  }
+}
+
+function showTab(tab) {
+  ['main','calendar'].forEach(t=>{
+    document.getElementById(`tab-${t}-content`).classList.add('hidden');
+    document.getElementById(`tab-${t}`).className = 'flex-1 py-2 px-4 rounded-full text-sm font-bold text-red-400 hover:bg-red-900/30 transition-all';
+  });
+  document.getElementById(`tab-${tab}-content`).classList.remove('hidden');
+  document.getElementById(`tab-${tab}`).className = 'flex-1 py-2 px-4 rounded-full text-sm font-bold bg-red-800 text-white transition-all';
+  if(tab==='calendar') renderCalendar();
+}
+
+function drawOmikuji(force=false) {
+  const today = getTodayKey();
+  const history = getHistory();
+
+  if(!force && history[today] && !document.getElementById('daily-limit-msg').classList.contains('hidden')==false) {
+    // Already drawn today
+    const dailyMsg = document.getElementById('daily-limit-msg');
+    if(history[today]) {
+      // Show result again
+      displayResult(history[today], false);
+      return;
+    }
+  }
+
+  // Check daily limit
+  if(!force && history[today]) {
+    document.getElementById('daily-limit-msg').classList.remove('hidden');
+    // Show stored result
+    displayResult(history[today], false);
+    return;
+  }
+  document.getElementById('daily-limit-msg').classList.add('hidden');
+
+  // Shake animation
+  const box = document.getElementById('omikuji-box');
+  box.classList.add('shake-anim');
+  document.getElementById('draw-btn').disabled = true;
+
+  setTimeout(()=>{
+    box.classList.remove('shake-anim');
+    document.getElementById('draw-btn').disabled = false;
+
+    const fortune = weightedRandom(FORTUNES);
+    const luckyColor = LUCKY_COLORS[Math.floor(Math.random()*LUCKY_COLORS.length)];
+    const luckyNumber = Math.floor(Math.random()*9)+1;
+
+    const result = {
+      fortune: fortune.ja, emoji: fortune.emoji, en: fortune.en,
+      overall: fortune.overall,
+      love: fortune.love, work: fortune.work, health: fortune.health,
+      money: fortune.money, study: fortune.study,
+      color: luckyColor, number: luckyNumber,
+      item: fortune.items[0], colorIcon: fortune.items[1],
+      textColor: fortune.textColor, glowColor: fortune.color,
+      date: today
+    };
+
+    if(!force) {
+      saveHistory(today, result);
+    }
+
+    displayResult(result, true);
+    if(['大吉','吉'].includes(fortune.ja)) spawnSakura();
+  }, 1500);
+}
+
+function displayResult(result, animate) {
+  document.getElementById('result-area').classList.remove('hidden');
+
+  const fortuneEl = document.getElementById('r-fortune-ja');
+  fortuneEl.textContent = result.fortune;
+  fortuneEl.style.cssText = result.glowColor;
+  fortuneEl.className = `text-5xl font-black mb-1 fortune-glow tracking-wider ${result.textColor}`;
+
+  document.getElementById('r-fortune-emoji').textContent = result.emoji;
+  document.getElementById('r-fortune-en').textContent = result.en;
+  document.getElementById('r-overall').textContent = result.overall;
+
+  const grid = document.getElementById('r-fortunes-grid');
+  grid.innerHTML = [
+    {label:'❤️ 恋愛運',text:result.love},
+    {label:'💼 仕事運',text:result.work},
+    {label:'💰 金運',text:result.money},
+    {label:'🏥 健康運',text:result.health},
+  ].map(f=>`
+    <div class="bg-yellow-50 border border-yellow-200 rounded-lg p-2">
+      <div class="text-xs font-bold text-gray-600 mb-1">${f.label}</div>
+      <div class="text-xs text-gray-600 leading-snug">${f.text}</div>
+    </div>
+  `).join('');
+
+  // Lucky items
+  document.getElementById('r-item').textContent = result.item;
+  document.getElementById('r-color').textContent = result.colorIcon || result.color.slice(0,2);
+  document.getElementById('r-number').textContent = result.number;
+
+  if(animate) {
+    document.getElementById('result-area').scrollIntoView({behavior:'smooth', block:'start'});
+  }
+}
+
+function resetDaily() {
+  const today = getTodayKey();
+  const h = getHistory();
+  delete h[today];
+  localStorage.setItem('omikujiHistory', JSON.stringify(h));
+  document.getElementById('daily-limit-msg').classList.add('hidden');
+  document.getElementById('result-area').classList.add('hidden');
+}
+
+function renderCalendar() {
+  const history = getHistory();
+  const today = new Date();
+  const grid = document.getElementById('calendar-grid');
+
+  const days = [];
+  for(let i=6; i>=0; i--) {
+    const d = new Date(today);
+    d.setDate(d.getDate() - i);
+    days.push(d.toISOString().slice(0,10));
+  }
+
+  const dayNames = ['日','月','火','水','木','金','土'];
+
+  grid.innerHTML = days.map(dayKey => {
+    const d = new Date(dayKey);
+    const dayName = dayNames[d.getDay()];
+    const data = history[dayKey];
+    const isToday = dayKey === getTodayKey();
+
+    return `
+      <div class="calendar-day bg-red-950/40 border ${isToday?'border-red-500':'border-red-900/40'} rounded-xl p-3 flex items-center gap-3 ${isToday?'ring-1 ring-red-500/40':''}">
+        <div class="text-center min-w-12">
+          <div class="text-xs text-red-400/60">${dayName}</div>
+          <div class="text-lg font-bold ${isToday?'text-red-300':'text-red-500/60'}">${d.getDate()}</div>
+          ${isToday?'<div class="text-xs text-red-400">今日</div>':''}
+        </div>
+        ${data ? `
+          <div class="flex items-center gap-2 flex-1">
+            <div class="text-2xl">${data.emoji}</div>
+            <div>
+              <div class="font-bold text-sm ${data.textColor||'text-gray-300'}">${data.fortune}</div>
+              <div class="text-xs text-gray-500">${data.en}</div>
+            </div>
+            <div class="ml-auto text-xs text-gray-600">
+              <div>🎯 ${data.number}</div>
+              <div>${data.item||''}</div>
+            </div>
+          </div>
+        ` : `
+          <div class="flex-1 text-xs text-red-900/50 italic">おみくじ未引き</div>
+        `}
+      </div>
+    `;
+  }).join('');
+}
+
+// Check daily on load
+const today = getTodayKey();
+const hist = getHistory();
+if(hist[today]) {
+  document.getElementById('daily-limit-msg').classList.remove('hidden');
+  displayResult(hist[today], false);
+}
+</script>
+</body>
+</html>
